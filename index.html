@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>K-means Clustering with Elbow Method</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        #plot { width: 800px; height: 600px; }
+        #elbow { width: 600px; height: 400px; margin-top: 30px; }
+    </style>
+</head>
+<body>
+    <h2>K-means Clustering (2D) with Elbow Method</h2>
+    <div id="elbow"></div>
+    <div id="plot"></div>
+    <script>
+// Generate synthetic 2D data
+function generateData(n, centers) {
+    let data = [];
+    let rng = () => Math.random();
+    for (let i = 0; i < centers.length; i++) {
+        let [cx, cy] = centers[i];
+        for (let j = 0; j < n / centers.length; j++) {
+            let x = cx + rng() * 2 - 1 + rng();
+            let y = cy + rng() * 2 - 1 + rng();
+            data.push([x, y]);
+        }
+    }
+    return data;
+}
+
+// K-means clustering
+function kmeans(data, k, maxIter=100) {
+    let centers = [];
+    let used = new Set();
+    while (centers.length < k) {
+        let idx = Math.floor(Math.random() * data.length);
+        if (!used.has(idx)) {
+            centers.push([...data[idx]]);
+            used.add(idx);
+        }
+    }
+    let labels = new Array(data.length).fill(0);
+    for (let iter = 0; iter < maxIter; iter++) {
+        for (let i = 0; i < data.length; i++) {
+            let minDist = Infinity, minIdx = 0;
+            for (let j = 0; j < k; j++) {
+                let dx = data[i][0] - centers[j][0];
+                let dy = data[i][1] - centers[j][1];
+                let dist = dx*dx + dy*dy;
+                if (dist < minDist) {
+                    minDist = dist;
+                    minIdx = j;
+                }
+            }
+            labels[i] = minIdx;
+        }
+        let newCenters = Array(k).fill(0).map(_ => [0,0]);
+        let counts = Array(k).fill(0);
+        for (let i = 0; i < data.length; i++) {
+            let lbl = labels[i];
+            newCenters[lbl][0] += data[i][0];
+            newCenters[lbl][1] += data[i][1];
+            counts[lbl]++;
+        }
+        for (let j = 0; j < k; j++) {
+            if (counts[j] > 0) {
+                newCenters[j][0] /= counts[j];
+                newCenters[j][1] /= counts[j];
+            } else {
+                newCenters[j] = [...data[Math.floor(Math.random()*data.length)]];
+            }
+        }
+        let converged = true;
+        for (let j = 0; j < k; j++) {
+            if (Math.abs(newCenters[j][0] - centers[j][0]) > 1e-4 ||
+                Math.abs(newCenters[j][1] - centers[j][1]) > 1e-4) {
+                converged = false;
+                break;
+            }
+        }
+        centers = newCenters;
+        if (converged) break;
+    }
+    let inertia = 0;
+    for (let i = 0; i < data.length; i++) {
+        let c = centers[labels[i]];
+        let dx = data[i][0] - c[0];
+        let dy = data[i][1] - c[1];
+        inertia += dx*dx + dy*dy;
+    }
+    return {labels, centers, inertia};
+}
+
+// Precompute K-means results for all k
+const centers = [[2,2],[6,6],[2,7],[7,2]];
+const data = generateData(300, centers);
+const kMax = 10;
+let kmeansResults = [];
+let inertias = [];
+for (let k = 1; k <= kMax; k++) {
+    let result = kmeans(data, k);
+    kmeansResults.push(result);
+    inertias.push(result.inertia);
+}
+
+// Plot elbow method
+Plotly.newPlot('elbow', [{
+    x: Array.from({length: kMax}, (_,i) => i+1),
+    y: inertias,
+    mode: 'lines+markers',
+    marker: {color: 'blue'},
+    line: {shape: 'linear'},
+    name: 'Inertia'
+}], {
+    title: 'Elbow Method: Inertia vs Number of Clusters',
+    xaxis: {title: 'Number of clusters (k)'},
+    yaxis: {title: 'Inertia'}
+});
+
+// Function to plot clusters for a given k
+function plotClusters(k) {
+    let result = kmeansResults[k-1];
+    let clusterTraces = [];
+    for (let i = 0; i < k; i++) {
+        let clusterPoints = data.filter((_, idx) => result.labels[idx] === i);
+        clusterTraces.push({
+            x: clusterPoints.map(p => p[0]),
+            y: clusterPoints.map(p => p[1]),
+            mode: 'markers',
+            type: 'scatter',
+            name: `Cluster ${i+1}`,
+            marker: {size: 8}
+        });
+    }
+    clusterTraces.push({
+        x: result.centers.map(c => c[0]),
+        y: result.centers.map(c => c[1]),
+        mode: 'markers',
+        type: 'scatter',
+        name: 'Centers',
+        marker: {size: 18, color: 'red', symbol: 'x'},
+        text: result.centers.map((c, i) => `Center ${i+1}`),
+        hoverinfo: 'text'
+    });
+    Plotly.newPlot('plot', clusterTraces, {
+        title: `K-means Clustering (k=${k})`,
+        xaxis: {title: 'X'},
+        yaxis: {title: 'Y'}
+    });
+
+    // Add inertia display on center hover
+    const plotDiv = document.getElementById('plot');
+    plotDiv.on('plotly_hover', function(data){
+        let pt = data.points[0];
+        if (pt.curveNumber === k) { // center trace
+            Plotly.Fx.hover('plot', [{curveNumber: k, pointNumber: pt.pointNumber}], {
+                hoverinfo: 'text',
+                annotation: {
+                    text: `Inertia: ${result.inertia.toFixed(2)}`,
+                    x: pt.x,
+                    y: pt.y,
+                    showarrow: true,
+                    arrowhead: 7,
+                    ax: 0,
+                    ay: -40
+                }
+            });
+        }
+    });
+    plotDiv.on('plotly_unhover', function(){
+        Plotly.Fx.unhover('plot');
+    });
+}
+
+// Initial plot for k=4
+plotClusters(4);
+
+// Make elbow plot interactive
+const elbowDiv = document.getElementById('elbow');
+elbowDiv.on('plotly_hover', function(data){
+    let pt = data.points[0];
+    let k = pt.x;
+    plotClusters(k);
+});
+elbowDiv.on('plotly_unhover', function(){
+    plotClusters(4); // Reset to default k=4 when not hovering
+});
+    </script>
+</body>
+</html>
